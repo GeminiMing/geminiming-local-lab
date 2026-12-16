@@ -1,0 +1,9 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")"
+case "${1:-}" in
+    desktop) shift ;;
+    -h|--help) echo '用法  ./lab desktop [build|open|start|status|check|stop]' ; exit 0 ;;
+    *) echo '用法  ./lab desktop [build|open|start|status|check|stop]' >&2 ; exit 2 ;;
+esac
+exec python3 -IB desktop/control.py "$@"
