@@ -1,0 +1,3 @@
+#!/bin/sh
+# Electron uses its own network stack. Keep callback URLs and desktop actions intact.
+exec /usr/bin/claude-desktop --proxy-server=http://127.0.0.1:3128 "$@"

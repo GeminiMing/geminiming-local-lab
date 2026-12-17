@@ -2,3 +2,7 @@
 !install.sh
 !start.sh
 !viewer.py
+
+!policies.json
+!claude-desktop
+!gate.py

@@ -4,6 +4,9 @@ umask 077
 cd "$HOME"
 mkdir -p "$HOME/.config" "$HOME/.local/share" "$HOME/.cache"
 # The three temp directories are private to this container and recreated on boot.
+# Local endpoint for HTTPS clients. No gate socket means offline, including on restart.
+socat TCP4-LISTEN:3128,bind=127.0.0.1,reuseaddr,fork,max-children=128 UNIX-CONNECT:/run/egress/gate.sock &
+relay=$!
 dbus-daemon --session --address="$DBUS_SESSION_BUS_ADDRESS" --fork
 touch "$XAUTHORITY"
 xauth -f "$XAUTHORITY" add "$DISPLAY" . "$(mcookie)"
@@ -36,10 +39,10 @@ xfce4-session &
 xfce=$!
 /usr/bin/python3 /opt/lab/viewer.py &
 web=$!
-trap 'kill "$web" "$xfce" "$xpid" 2>/dev/null || true; exit 0' TERM INT
+trap 'kill "$relay" "$web" "$xfce" "$xpid" 2>/dev/null || true; exit 0' TERM INT
 for _ in {1..60}; do
     if xprop -root _NET_SUPPORTING_WM_CHECK | grep -q 'window id'; then break; fi
     sleep .2
 done
 touch "$XDG_RUNTIME_DIR/ready"
-wait -n "$xpid" "$xfce" "$web"
+wait -n "$xpid" "$xfce" "$web" "$relay"

@@ -92,6 +92,7 @@ if __name__ == "__main__":
         ticket()
     else:
         os.umask(0o077)
-        WebSocketProxy(RequestHandlerClass=Handler, listen_host="0.0.0.0", listen_port=6081,
+        WebSocketProxy(RequestHandlerClass=Handler,
+                       unix_listen="/run/view/web.sock", unix_listen_mode=0o600,
                        unix_target=str(ROOT / "rfb.sock"), file_only=True,
                        web="/usr/share/novnc").start_server()

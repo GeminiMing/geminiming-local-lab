@@ -1,13 +1,39 @@
 name: geminiming-standalone
+
+x-locked: &locked
+  image: geminiming-standalone:desktop-2
+  pull_policy: never
+  init: true
+  user: "1000:1000"
+  read_only: true
+  cap_drop: ["ALL"]
+  security_opt: ["no-new-privileges:true"]
+  restart: "no"
+
 services:
+  gate:
+    <<: *locked
+    environment:
+      GML_SYNTHETIC_DNS: "${GML_SYNTHETIC_DNS:-0}"
+    entrypoint: ["/usr/bin/python3", "-IB", "/opt/lab/gate.py"]
+    volumes:
+      - egress:/run/egress
+    cpus: 0.5
+    mem_limit: 128m
+    pids_limit: 80
+    healthcheck:
+      test: ["CMD", "/usr/bin/python3", "-IB", "/opt/lab/gate.py", "health"]
+      interval: 10s
+      start_interval: 1s
+      start_period: 8s
+      timeout: 4s
+      retries: 2
+
   gui:
-    image: geminiming-standalone:desktop-1
+    <<: *locked
     build: .
-    pull_policy: never
-    init: true
-    user: "1000:1000"
-    read_only: true
-    cap_drop: ["ALL"]
+    # Only loopback. Changing browser settings or removing HTTP_PROXY cannot restore a route.
+    network_mode: none
     security_opt:
       - no-new-privileges:true
       - seccomp=./seccomp.json
@@ -23,10 +49,18 @@ services:
       GNOME_KEYRING_CONTROL: /run/desktop/keyring
       XDG_CURRENT_DESKTOP: XFCE
       XDG_SESSION_TYPE: x11
-    ports:
-      - "127.0.0.1:6081:6081"
+      HTTP_PROXY: &proxy "http://127.0.0.1:3128"
+      HTTPS_PROXY: *proxy
+      http_proxy: *proxy
+      https_proxy: *proxy
+      NO_PROXY: &local "localhost,127.0.0.1,::1"
+      no_proxy: *local
+      ALL_PROXY: ""
+      all_proxy: ""
     volumes:
       - home:/home/lab
+      - egress:/run/egress:ro
+      - display:/run/view
     tmpfs:
       - /run/desktop:size=48m,uid=1000,gid=1000,mode=0700,nosuid,nodev,noexec
       - /tmp:size=384m,mode=1777,nosuid,nodev
@@ -36,20 +70,53 @@ services:
     memswap_limit: 3g
     pids_limit: 1024
     shm_size: 640m
-    restart: "no"
     stop_grace_period: 12s
     healthcheck:
-      test: ["CMD-SHELL", "test -f /run/desktop/ready && xdpyinfo >/dev/null && test -S /run/desktop/rfb.sock && curl -fsS -H 'Host: 127.0.0.1:6081' http://127.0.0.1:6081/ >/dev/null"]
+      test: ["CMD-SHELL", "test -f /run/desktop/ready && xdpyinfo >/dev/null && test -S /run/desktop/rfb.sock && curl --noproxy '*' --unix-socket /run/view/web.sock -fsS http://127.0.0.1:6081/ >/dev/null"]
       interval: 20s
       start_interval: 2s
       start_period: 25s
       timeout: 4s
       retries: 3
+
+  # Local display remains usable even if the outbound gateway is stopped.
+  view:
+    <<: *locked
+    depends_on:
+      gui:
+        condition: service_healthy
+    networks: [display]
+    entrypoint:
+      - /usr/bin/socat
+      - TCP4-LISTEN:6081,reuseaddr,fork,max-children=80
+      - UNIX-CONNECT:/run/view/web.sock
+    volumes:
+      - display:/run/view:ro
+    ports:
+      - "127.0.0.1:6081:6081"
+    cpus: 0.5
+    mem_limit: 128m
+    pids_limit: 96
+    healthcheck:
+      test: ["CMD-SHELL", "curl --noproxy '*' -fsS http://127.0.0.1:6081/ >/dev/null"]
+      interval: 15s
+      start_interval: 1s
+      start_period: 8s
+      timeout: 4s
+      retries: 2
+
 volumes:
   home: {}
+  egress: {}
+  display: {}
 networks:
   default:
     driver: bridge
     ipam:
       config:
         - subnet: "${GML_SUBNET:-10.86.42.0/28}"
+  display:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: "${GML_VIEW_SUBNET:-10.86.42.16/28}"
